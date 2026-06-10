@@ -1,0 +1,16 @@
+{
+  "name": "Reflect Journal",
+  "short_name": "Reflect",
+  "description": "A calm, private journal for daily writing, mood insights, and quiet AI assistance.",
+  "start_url": "/timeline",
+  "display": "standalone",
+  "background_color": "#fbf9f8",
+  "theme_color": "#8a9a5b",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "64x64",
+      "type": "image/svg+xml"
+    }
+  ]
+}

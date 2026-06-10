@@ -10,9 +10,16 @@ Reflect is a calm, private journal app inspired by the Stitch `Daily Reflections
 
 ## Local Setup
 
-This repository is prepared for the app scaffold. After dependencies are added, local development will use environment variables from `.env.local`.
+Install dependencies and start the Vite dev server:
 
-Create `.env.local` from the committed example file once it exists:
+```bash
+npm install
+npm run dev
+```
+
+Local development uses environment variables from `.env.local`.
+
+Create `.env.local` from the committed example file:
 
 ```bash
 VITE_SUPABASE_URL=
@@ -23,6 +30,31 @@ Use the Supabase project ref when linking local Supabase tooling:
 
 ```bash
 jyjdrdzwhkhdlvzcyyuk
+```
+
+## Supabase Setup
+
+The database schema lives in `supabase/migrations`, and the quiet AI assist backend lives in `supabase/functions/ai-assist-entry`.
+
+```bash
+supabase login
+supabase link --project-ref jyjdrdzwhkhdlvzcyyuk
+supabase db push
+supabase functions deploy ai-assist-entry
+```
+
+Set these Supabase function secrets before using AI assist:
+
+```bash
+supabase secrets set OPENAI_API_KEY=...
+supabase secrets set OPENAI_MODEL=gpt-4.1-mini
+```
+
+## Checks
+
+```bash
+npm run lint
+npm run build
 ```
 
 ## Secret Safety

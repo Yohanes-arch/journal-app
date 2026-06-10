@@ -1,0 +1,4 @@
+project_id = "jyjdrdzwhkhdlvzcyyuk"
+
+[functions.ai-assist-entry]
+verify_jwt = true

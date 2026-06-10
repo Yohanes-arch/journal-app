@@ -1,0 +1,56 @@
+export type Mood =
+  | 'serene'
+  | 'joyful'
+  | 'reflective'
+  | 'heavy'
+  | 'anxious'
+  | 'grateful'
+
+export type Entry = {
+  id: string
+  user_id: string
+  title: string
+  body_markdown: string
+  mood: Mood
+  tags: string[]
+  entry_date: string
+  is_favorite: boolean
+  created_at: string
+  updated_at: string
+}
+
+export type EntryInput = {
+  title: string
+  body_markdown: string
+  mood: Mood
+  tags: string[]
+  entry_date: string
+  is_favorite?: boolean
+}
+
+export type UserSettings = {
+  user_id: string
+  theme: 'light' | 'dark'
+  export_format_default: 'markdown'
+  reminder_time: string | null
+}
+
+export type AiSuggestion = {
+  title: string
+  mood: Mood
+  tags: string[]
+  reflection_question: string
+}
+
+export const moodOptions: Array<{
+  value: Mood
+  label: string
+  icon: string
+}> = [
+  { value: 'serene', label: 'Serene', icon: 'self_improvement' },
+  { value: 'joyful', label: 'Joyful', icon: 'wb_sunny' },
+  { value: 'reflective', label: 'Reflective', icon: 'auto_stories' },
+  { value: 'heavy', label: 'Heavy', icon: 'rainy' },
+  { value: 'anxious', label: 'Anxious', icon: 'waves' },
+  { value: 'grateful', label: 'Grateful', icon: 'local_florist' },
+]
