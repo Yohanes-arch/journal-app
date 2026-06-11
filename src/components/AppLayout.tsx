@@ -20,6 +20,17 @@ export function AppLayout() {
   const { signOut, user } = useAuth()
   const navigate = useNavigate()
 
+  function handleSidebarMouseLeave() {
+    const activeElement = document.activeElement
+
+    if (
+      activeElement instanceof HTMLElement &&
+      activeElement.closest('.sidebar')
+    ) {
+      activeElement.blur()
+    }
+  }
+
   async function handleSignOut() {
     await signOut()
     navigate('/login')
@@ -27,12 +38,12 @@ export function AppLayout() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <aside className="sidebar" onMouseLeave={handleSidebarMouseLeave}>
         <NavLink to="/timeline" className="brand-mark" aria-label="Reflect home">
           <span className="brand-icon">
             <Sparkles size={20} />
           </span>
-          <span>
+          <span className="brand-label">
             <strong>Reflect</strong>
             <small>Digital Mindfulness</small>
           </span>
@@ -51,7 +62,7 @@ export function AppLayout() {
           <small>{user?.email}</small>
           <button type="button" className="icon-text-button" onClick={handleSignOut}>
             <LogOut size={16} />
-            Sign out
+            <span className="signout-label">Sign out</span>
           </button>
         </div>
       </aside>

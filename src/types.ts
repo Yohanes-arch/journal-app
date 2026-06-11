@@ -1,3 +1,5 @@
+import type { JSONContent } from '@tiptap/core'
+
 export type Mood =
   | 'serene'
   | 'joyful'
@@ -11,6 +13,9 @@ export type Entry = {
   user_id: string
   title: string
   body_markdown: string
+  body_json: JSONContent | null
+  body_html: string | null
+  body_text: string | null
   mood: Mood
   tags: string[]
   entry_date: string
@@ -20,8 +25,12 @@ export type Entry = {
 }
 
 export type EntryInput = {
+  id?: string
   title: string
   body_markdown: string
+  body_json?: JSONContent | null
+  body_html?: string | null
+  body_text?: string | null
   mood: Mood
   tags: string[]
   entry_date: string

@@ -227,6 +227,7 @@ label {
 .danger-button,
 .text-button,
 .format-bar button,
+.floating-format-menu button,
 .segmented-control button,
 .icon-button {
   align-items: center;
@@ -307,6 +308,72 @@ label {
   min-width: 0;
 }
 
+@media (min-width: 981px) {
+  .app-shell {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    box-shadow: none;
+    overflow: hidden;
+    padding: 28px 18px;
+    transition:
+      width 220ms cubic-bezier(0.2, 0, 0, 1),
+      box-shadow 180ms ease,
+      background-color 180ms ease;
+    will-change: width;
+    width: 88px;
+    z-index: 20;
+  }
+
+  .sidebar:hover,
+  .sidebar:focus-within {
+    background: color-mix(in srgb, var(--surface) 96%, white);
+    box-shadow: var(--shadow);
+    width: 280px;
+  }
+
+  .brand-mark,
+  .nav-item,
+  .icon-text-button {
+    gap: 12px;
+    justify-content: flex-start;
+    overflow: hidden;
+    width: 100%;
+  }
+
+  .brand-icon,
+  .nav-item svg,
+  .icon-text-button svg {
+    flex: 0 0 auto;
+  }
+
+  .brand-label,
+  .nav-item span,
+  .sidebar-footer small,
+  .signout-label {
+    opacity: 0;
+    overflow: hidden;
+    transform: translateX(-6px);
+    transition:
+      opacity 140ms ease,
+      transform 180ms cubic-bezier(0.2, 0, 0, 1);
+    white-space: nowrap;
+  }
+
+  .sidebar:hover .brand-label,
+  .sidebar:hover .nav-item span,
+  .sidebar:hover .sidebar-footer small,
+  .sidebar:hover .signout-label,
+  .sidebar:focus-within .brand-label,
+  .sidebar:focus-within .nav-item span,
+  .sidebar:focus-within .sidebar-footer small,
+  .sidebar:focus-within .signout-label {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .page {
   max-width: 980px;
   margin: 0 auto;
@@ -319,9 +386,16 @@ label {
 
 .page-header-row,
 .editor-header {
+  align-items: flex-start;
   display: flex;
   gap: 28px;
   justify-content: space-between;
+}
+
+.page-header-row .primary-button {
+  align-self: flex-start;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .page h1,
@@ -521,6 +595,136 @@ label {
   font-family: var(--font-body);
   font-size: 1.15rem;
   line-height: 1.75;
+}
+
+.journal-editor {
+  border-bottom: 1px solid var(--outline);
+  border-top: 1px solid var(--outline);
+  min-height: 540px;
+  position: relative;
+}
+
+.journal-editor-surface {
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 1.15rem;
+  line-height: 1.75;
+  min-height: 540px;
+  outline: none;
+  padding: 24px 0 80px;
+}
+
+.journal-editor-surface p,
+.journal-editor-surface li,
+.journal-editor-surface blockquote {
+  color: var(--text);
+}
+
+.journal-editor-surface p,
+.journal-editor-surface ul,
+.journal-editor-surface ol,
+.journal-editor-surface blockquote,
+.journal-editor-surface h2,
+.journal-editor-surface pre {
+  margin: 0 0 18px;
+}
+
+.journal-editor-surface h2 {
+  font-size: 2rem;
+  line-height: 1.18;
+}
+
+.journal-editor-surface ul,
+.journal-editor-surface ol {
+  padding-left: 1.35rem;
+}
+
+.journal-editor-surface pre {
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  overflow-x: auto;
+  padding: 16px;
+}
+
+.journal-editor-surface blockquote {
+  border-left: 3px solid var(--primary-container);
+  color: var(--muted);
+  padding-left: 18px;
+}
+
+.journal-editor-surface hr {
+  border: 0;
+  border-top: 1px solid var(--outline);
+  margin: 28px 0;
+}
+
+.journal-editor-surface .is-editor-empty:first-child::before,
+.journal-editor-surface .is-empty::before {
+  color: var(--outline-strong);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.journal-image {
+  aspect-ratio: auto;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  display: block;
+  height: auto;
+  margin: 24px 0;
+  max-width: 100%;
+}
+
+.floating-format-menu {
+  background: color-mix(in srgb, var(--surface) 96%, white);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  z-index: 20;
+}
+
+.floating-format-menu button {
+  background: transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  min-height: 34px;
+  padding: 7px 9px;
+}
+
+.floating-format-menu button.active,
+.floating-format-menu button:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.floating-line-menu {
+  max-width: 280px;
+}
+
+.slash-command-menu {
+  align-items: stretch;
+  display: grid;
+  min-width: 220px;
+}
+
+.slash-command-menu button {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.hidden-file-input {
+  display: none;
 }
 
 .format-bar {

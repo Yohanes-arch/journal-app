@@ -78,10 +78,11 @@ export function filterEntries(entries: Entry[], filters: EntryFilters) {
   const normalizedTag = filters.tag.trim().toLowerCase()
 
   return entries.filter((entry) => {
+    const searchableBody = entry.body_text ?? entry.body_markdown
     const matchesSearch =
       !normalizedSearch ||
       entry.title.toLowerCase().includes(normalizedSearch) ||
-      entry.body_markdown.toLowerCase().includes(normalizedSearch) ||
+      searchableBody.toLowerCase().includes(normalizedSearch) ||
       entry.tags.some((tag) => tag.toLowerCase().includes(normalizedSearch))
     const matchesMood = filters.mood === 'all' || entry.mood === filters.mood
     const matchesDate = !filters.date || entry.entry_date === filters.date
@@ -111,7 +112,7 @@ export function exportEntriesAsMarkdown(entries: Entry[]) {
         `- Mood: ${entry.mood}`,
         `- Tags: ${tags}`,
         '',
-        entry.body_markdown,
+        entry.body_markdown || entry.body_text || '',
       ].join('\n')
     })
     .join('\n\n---\n\n')

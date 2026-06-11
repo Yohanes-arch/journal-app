@@ -15,6 +15,7 @@ function preview(markdown: string) {
 
 export function EntryCard({ entry }: { entry: Entry }) {
   const mood = moodOptions.find((option) => option.value === entry.mood)
+  const bodyPreview = entry.body_text ?? entry.body_markdown
 
   return (
     <Link to={`/entries/${entry.id}`} className="entry-card">
@@ -38,7 +39,7 @@ export function EntryCard({ entry }: { entry: Entry }) {
         ) : null}
       </div>
       <h2>{entry.title || 'Untitled reflection'}</h2>
-      <p>{preview(entry.body_markdown) || 'No body yet.'}</p>
+      <p>{preview(bodyPreview) || 'No body yet.'}</p>
       {entry.tags.length ? (
         <div className="tag-row">
           <Tag size={14} />

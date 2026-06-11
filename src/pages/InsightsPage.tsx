@@ -116,7 +116,9 @@ export function InsightsPage() {
             <>
               <h2>{stats.memory.title}</h2>
               <p>
-                “{stats.memory.body_markdown.replace(/\s+/g, ' ').slice(0, 180)}
+                “{(stats.memory.body_text ?? stats.memory.body_markdown)
+                  .replace(/\s+/g, ' ')
+                  .slice(0, 180)}
                 ...”
               </p>
               <Link className="text-button inline-link" to={`/entries/${stats.memory.id}`}>
