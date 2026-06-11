@@ -15,10 +15,13 @@ import {
   MessageSquareQuote,
   Minus,
   Pilcrow,
+  Redo2,
   Save,
   Sparkles,
   Star,
   Trash2,
+  Undo2,
+  X,
 } from 'lucide-react'
 import {
   useCallback,
@@ -28,18 +31,25 @@ import {
   useState,
   type ChangeEvent,
 } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import {
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { useNavigationGuard } from '../hooks/useNavigationGuard'
 import {
   createEntry,
   deleteEntry,
   fetchEntry,
   updateEntry,
 } from '../lib/entries'
+import { entryTemplates } from '../lib/entryTemplates'
 import {
   emptyRichContent,
   markdownFromHtml,
   markdownToStarterContent,
+  normalizeRichContent,
   plainTextFromJson,
   prepareJsonForStorage,
   withSignedImageUrls,
@@ -52,6 +62,16 @@ import { moodOptions } from '../types'
 const today = new Date().toISOString().slice(0, 10)
 const newDraftIdKey = 'reflect-draft-new-entry-id'
 const aiAssistEnabled = import.meta.env.VITE_AI_ASSIST_ENABLED === 'true'
+
+const syncStateLabels = {
+  synced: 'Synced',
+  dirty: 'Unsaved changes',
+  local: 'Saved locally',
+  saving: 'Saving...',
+  failed: 'Save failed',
+}
+
+const moodValues = new Set(moodOptions.map((mood) => mood.value))
 
 const JournalImage = Image.extend({
   addAttributes() {
@@ -69,6 +89,8 @@ const JournalImage = Image.extend({
   },
 })
 
+type EditorSyncState = 'synced' | 'dirty' | 'local' | 'saving' | 'failed'
+
 type DraftState = {
   title: string
   body_json: JSONContent
@@ -83,6 +105,15 @@ type StoredDraftState = Partial<DraftState> & {
   body_markdown?: string
 }
 
+type HistoryState = {
+  canUndo: boolean
+  canRedo: boolean
+}
+
+function isValidDateKey(value: string | null) {
+  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value))
+}
+
 function getNewEntryId() {
   const existingId = localStorage.getItem(newDraftIdKey)
 
@@ -95,14 +126,14 @@ function getNewEntryId() {
   return nextId
 }
 
-function emptyDraft(): DraftState {
+function emptyDraft(entryDate = today): DraftState {
   return {
     title: '',
     body_json: emptyRichContent,
     mood: 'serene',
     tags: [],
     tagText: '',
-    entry_date: today,
+    entry_date: entryDate,
     is_favorite: false,
   }
 }
@@ -115,30 +146,93 @@ function normalizeTags(tagText: string) {
     .slice(0, 8)
 }
 
+function mergeTags(currentTagText: string, nextTags: string[]) {
+  const merged = [...normalizeTags(currentTagText), ...nextTags]
+  const seen = new Set<string>()
+
+  return merged
+    .filter((tag) => {
+      const key = tag.toLowerCase()
+
+      if (seen.has(key)) {
+        return false
+      }
+
+      seen.add(key)
+      return true
+    })
+    .slice(0, 8)
+}
+
+function cloneJson(content: JSONContent) {
+  return JSON.parse(JSON.stringify(content)) as JSONContent
+}
+
+function normalizeMood(value: unknown): Mood {
+  return typeof value === 'string' && moodValues.has(value as Mood)
+    ? (value as Mood)
+    : 'serene'
+}
+
+function normalizeEntryTags(tags: unknown) {
+  return Array.isArray(tags)
+    ? tags.filter((tag): tag is string => typeof tag === 'string')
+    : []
+}
+
 function draftFromStored(stored: StoredDraftState): DraftState {
   const base = emptyDraft()
-  const tags = stored.tags ?? base.tags
+  const tags = normalizeEntryTags(stored.tags ?? base.tags)
 
   return {
     ...base,
     ...stored,
-    body_json:
-      stored.body_json ??
-      markdownToStarterContent(stored.body_markdown ?? ''),
+    body_json: normalizeRichContent(
+      stored.body_json,
+      stored.body_markdown ?? '',
+    ),
+    mood: normalizeMood(stored.mood),
     tags,
     tagText: stored.tagText ?? tags.join(', '),
+    entry_date:
+      typeof stored.entry_date === 'string' && isValidDateKey(stored.entry_date)
+        ? stored.entry_date
+        : base.entry_date,
+    is_favorite: Boolean(stored.is_favorite),
   }
 }
 
 function draftFromEntry(entry: Entry): DraftState {
+  const tags = normalizeEntryTags(entry.tags)
+
   return {
-    title: entry.title,
-    body_json: entry.body_json ?? markdownToStarterContent(entry.body_markdown),
-    mood: entry.mood,
-    tags: entry.tags,
-    tagText: entry.tags.join(', '),
-    entry_date: entry.entry_date,
-    is_favorite: entry.is_favorite,
+    title: entry.title ?? '',
+    body_json: normalizeRichContent(entry.body_json, entry.body_markdown),
+    mood: normalizeMood(entry.mood),
+    tags,
+    tagText: tags.join(', '),
+    entry_date: isValidDateKey(entry.entry_date) ? entry.entry_date : today,
+    is_favorite: Boolean(entry.is_favorite),
+  }
+}
+
+function setEditorContentSafely(
+  activeEditor: Editor,
+  content: JSONContent,
+): JSONContent {
+  try {
+    activeEditor.commands.setContent(content, { emitUpdate: false })
+    return content
+  } catch {
+    const fallbackContent = markdownToStarterContent(plainTextFromJson(content))
+
+    try {
+      activeEditor.commands.setContent(fallbackContent, { emitUpdate: false })
+      return fallbackContent
+    } catch {
+      activeEditor.commands.setContent(emptyRichContent, { emitUpdate: false })
+      return emptyRichContent
+    }
   }
 }
 
@@ -173,22 +267,82 @@ function shouldShowSlashMenu(activeEditor: Editor) {
   return textBeforeCursor.endsWith('/')
 }
 
+function canLeaveEditor(syncState: EditorSyncState) {
+  return !['dirty', 'local', 'failed'].includes(syncState)
+}
+
 export function EntryEditorPage() {
   const { id } = useParams()
   const isEditing = Boolean(id)
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedDate = searchParams.get('date')
+  const initialEntryDate = isValidDateKey(requestedDate) ? requestedDate! : today
   const { user } = useAuth()
+  const { registerGuard } = useNavigationGuard()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const [entryId] = useState(() => id ?? getNewEntryId())
+  const lastSyncedDraftRef = useRef<DraftState | null>(null)
+  const mountedRef = useRef(false)
+  const [newEntryId] = useState(() => getNewEntryId())
+  const entryId = id ?? newEntryId
   const draftKey = `reflect-draft-${entryId}`
-  const [draft, setDraft] = useState<DraftState>(() => emptyDraft())
+  const [draft, setDraft] = useState<DraftState>(() =>
+    emptyDraft(initialEntryDate),
+  )
   const [hydrated, setHydrated] = useState(false)
   const [loading, setLoading] = useState(isEditing)
-  const [saving, setSaving] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
   const [status, setStatus] = useState('')
+  const [syncState, setSyncState] = useState<EditorSyncState>('synced')
+  const [historyState, setHistoryState] = useState<HistoryState>({
+    canRedo: false,
+    canUndo: false,
+  })
+  const [selectedTemplateId, setSelectedTemplateId] = useState(
+    entryTemplates[0].id,
+  )
   const [aiSuggestion, setAiSuggestion] = useState<AiSuggestion | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
+  const hasUnsavedChanges = !canLeaveEditor(syncState)
+
+  const markDirty = useCallback(() => {
+    if (!hydrated) {
+      return
+    }
+
+    setStatus('')
+    setSyncState((current) => (current === 'saving' ? current : 'dirty'))
+  }, [hydrated])
+
+  function updateHistoryButtons(activeEditor: Editor) {
+    if (
+      !mountedRef.current ||
+      activeEditor.isDestroyed ||
+      !activeEditor.view
+    ) {
+      return
+    }
+
+    try {
+      const nextHistoryState = {
+        canRedo: activeEditor.can().chain().redo().run(),
+        canUndo: activeEditor.can().chain().undo().run(),
+      }
+
+      setHistoryState((current) =>
+        current.canRedo === nextHistoryState.canRedo &&
+        current.canUndo === nextHistoryState.canUndo
+          ? current
+          : nextHistoryState,
+      )
+    } catch {
+      setHistoryState((current) =>
+        current.canRedo || current.canUndo
+          ? { canRedo: false, canUndo: false }
+          : current,
+      )
+    }
+  }
 
   const editor = useEditor({
     extensions: [
@@ -209,13 +363,24 @@ export function EntryEditorPage() {
         class: 'journal-editor-surface',
       },
     },
+    onTransaction: ({ editor: activeEditor }) =>
+      updateHistoryButtons(activeEditor),
     onUpdate: ({ editor: activeEditor }) => {
       setDraft((current) => ({
         ...current,
         body_json: activeEditor.getJSON(),
       }))
+      markDirty()
     },
   })
+
+  useEffect(() => {
+    mountedRef.current = true
+
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const hydrateDraft = useCallback(async (nextDraft: DraftState) => {
     try {
@@ -235,6 +400,43 @@ export function EntryEditorPage() {
   }, [])
 
   useEffect(() => {
+    if (!hasUnsavedChanges) {
+      return registerGuard(null)
+    }
+
+    return registerGuard(() => {
+      const canLeave = window.confirm(
+        'Discard unsaved changes and leave this entry?',
+      )
+
+      if (canLeave) {
+        localStorage.removeItem(draftKey)
+
+        if (!id) {
+          localStorage.removeItem(newDraftIdKey)
+        }
+      }
+
+      return canLeave
+    })
+  }, [draftKey, hasUnsavedChanges, id, registerGuard])
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      return
+    }
+
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    window.addEventListener('beforeunload', handleBeforeUnload)
+
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [hasUnsavedChanges])
+
+  useEffect(() => {
     if (!editor) {
       return
     }
@@ -244,27 +446,42 @@ export function EntryEditorPage() {
     async function loadDraft() {
       setHydrated(false)
       setLoading(Boolean(id))
+      setStatus('')
 
       const storedDraft = readStoredDraft(draftKey)
 
       if (storedDraft) {
+        if (id) {
+          try {
+            const entry = await fetchEntry(id)
+            lastSyncedDraftRef.current = await hydrateDraft(draftFromEntry(entry))
+          } catch {
+            lastSyncedDraftRef.current = null
+          }
+        } else {
+          lastSyncedDraftRef.current = null
+        }
+
         const nextDraft = await hydrateDraft(storedDraft)
 
         if (canceled) {
           return
         }
 
-        setDraft(nextDraft)
-        editor.commands.setContent(nextDraft.body_json, { emitUpdate: false })
-        setStatus('Saved locally')
+        const bodyJson = setEditorContentSafely(editor, nextDraft.body_json)
+        setDraft({ ...nextDraft, body_json: bodyJson })
+        setSyncState('local')
         setLoading(false)
         setHydrated(true)
         return
       }
 
       if (!id) {
-        editor.commands.setContent(emptyRichContent, { emitUpdate: false })
-        setDraft(emptyDraft())
+        const nextDraft = emptyDraft(initialEntryDate)
+        lastSyncedDraftRef.current = null
+        const bodyJson = setEditorContentSafely(editor, nextDraft.body_json)
+        setDraft({ ...nextDraft, body_json: bodyJson })
+        setSyncState('synced')
         setLoading(false)
         setHydrated(true)
         return
@@ -278,8 +495,11 @@ export function EntryEditorPage() {
           return
         }
 
-        setDraft(nextDraft)
-        editor.commands.setContent(nextDraft.body_json, { emitUpdate: false })
+        const bodyJson = setEditorContentSafely(editor, nextDraft.body_json)
+        const safeDraft = { ...nextDraft, body_json: bodyJson }
+        lastSyncedDraftRef.current = safeDraft
+        setDraft(safeDraft)
+        setSyncState('synced')
       } catch (error: unknown) {
         setStatus(error instanceof Error ? error.message : 'Could not load entry.')
       } finally {
@@ -295,23 +515,23 @@ export function EntryEditorPage() {
     return () => {
       canceled = true
     }
-  }, [draftKey, editor, hydrateDraft, id])
+  }, [draftKey, editor, hydrateDraft, id, initialEntryDate])
 
   useEffect(() => {
-    if (!hydrated) {
+    if (!hydrated || syncState === 'synced' || syncState === 'saving') {
       return
     }
 
     const timeout = window.setTimeout(() => {
       localStorage.setItem(draftKey, JSON.stringify(draft))
 
-      if (!saving) {
-        setStatus('Saved locally')
+      if (syncState === 'dirty') {
+        setSyncState('local')
       }
     }, 700)
 
     return () => window.clearTimeout(timeout)
-  }, [draft, draftKey, hydrated, saving])
+  }, [draft, draftKey, hydrated, syncState])
 
   const bodyText = useMemo(() => {
     if (!editor) {
@@ -323,6 +543,7 @@ export function EntryEditorPage() {
 
   function updateDraft<K extends keyof DraftState>(key: K, value: DraftState[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
+    markDirty()
   }
 
   function handleMoodChange(event: ChangeEvent<HTMLSelectElement>) {
@@ -376,7 +597,7 @@ export function EntryEditorPage() {
           },
         })
         .run()
-      setStatus('Image added. Saved locally')
+      setStatus('Image added')
     } catch (error) {
       setStatus(
         error instanceof Error
@@ -402,12 +623,14 @@ export function EntryEditorPage() {
       return
     }
 
-    setSaving(true)
-    setStatus('Saving...')
+    setSyncState('saving')
+    setStatus('')
 
-    const bodyJson = prepareJsonForStorage(editor.getJSON())
+    const visibleBodyJson = editor.getJSON()
+    const bodyJson = prepareJsonForStorage(visibleBodyJson)
     const bodyHtml = editor.getHTML()
     const bodyMarkdown = markdownFromHtml(bodyHtml)
+    const tags = normalizeTags(draft.tagText)
     const input: EntryInput = {
       id: id ? undefined : entryId,
       title: draft.title.trim() || 'Untitled reflection',
@@ -416,30 +639,77 @@ export function EntryEditorPage() {
       body_html: bodyHtml,
       body_text: editor.getText().trim(),
       mood: draft.mood,
-      tags: normalizeTags(draft.tagText),
+      tags,
       entry_date: draft.entry_date,
       is_favorite: draft.is_favorite,
     }
 
     try {
       const saved = id ? await updateEntry(id, input) : await createEntry(input)
+      const syncedDraft: DraftState = {
+        title: saved.title,
+        body_json: visibleBodyJson,
+        mood: saved.mood,
+        tags: saved.tags,
+        tagText: saved.tags.join(', '),
+        entry_date: saved.entry_date,
+        is_favorite: saved.is_favorite,
+      }
+
       localStorage.removeItem(draftKey)
+      lastSyncedDraftRef.current = syncedDraft
+      setDraft(syncedDraft)
+      setSyncState('synced')
 
       if (!id) {
         localStorage.removeItem(newDraftIdKey)
       }
 
-      setStatus('Synced')
       navigate(`/entries/${saved.id}`, { replace: true })
     } catch (error) {
+      setSyncState('failed')
       setStatus(
         error instanceof Error
-          ? `Save failed, retry. ${error.message}`
-          : 'Save failed, retry.',
+          ? error.message
+          : 'Could not sync this entry. Local draft is still here.',
       )
-    } finally {
-      setSaving(false)
     }
+  }
+
+  async function cancelEntry() {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm('Discard unsaved changes and restore the synced entry?')
+    ) {
+      return
+    }
+
+    localStorage.removeItem(draftKey)
+
+    if (!id) {
+      localStorage.removeItem(newDraftIdKey)
+      navigate('/timeline')
+      return
+    }
+
+    let syncedDraft = lastSyncedDraftRef.current
+
+    if (!syncedDraft) {
+      setLoading(true)
+      const entry = await fetchEntry(id)
+      syncedDraft = await hydrateDraft(draftFromEntry(entry))
+      lastSyncedDraftRef.current = syncedDraft
+      setLoading(false)
+    }
+
+    const bodyJson = editor
+      ? setEditorContentSafely(editor, syncedDraft.body_json)
+      : syncedDraft.body_json
+    syncedDraft = { ...syncedDraft, body_json: bodyJson }
+    lastSyncedDraftRef.current = syncedDraft
+    setDraft(syncedDraft)
+    setSyncState('synced')
+    setStatus('Changes discarded')
   }
 
   async function removeEntry() {
@@ -450,6 +720,34 @@ export function EntryEditorPage() {
     await deleteEntry(id)
     localStorage.removeItem(draftKey)
     navigate('/timeline')
+  }
+
+  function applyTemplate() {
+    const template = entryTemplates.find((item) => item.id === selectedTemplateId)
+
+    if (!editor || !template) {
+      return
+    }
+
+    if (
+      bodyText &&
+      hasUnsavedChanges &&
+      !window.confirm('Replace current unsaved body with this template?')
+    ) {
+      return
+    }
+
+    const tags = mergeTags(draft.tagText, template.tags)
+
+    editor.commands.setContent(cloneJson(template.content))
+    setDraft((current) => ({
+      ...current,
+      body_json: cloneJson(template.content),
+      mood: template.mood,
+      tags,
+      tagText: tags.join(', '),
+    }))
+    markDirty()
   }
 
   async function askAi() {
@@ -499,6 +797,7 @@ export function EntryEditorPage() {
       mood: aiSuggestion.mood,
       tagText: aiSuggestion.tags.join(', '),
     }))
+    markDirty()
     setStatus('AI suggestion applied')
   }
 
@@ -514,31 +813,80 @@ export function EntryEditorPage() {
           <h1>{isEditing ? 'Shape this reflection.' : 'What is present today?'}</h1>
         </div>
         <div className="editor-actions">
-          <button
-            className="icon-button"
-            onClick={() => updateDraft('is_favorite', !draft.is_favorite)}
-            title="Favorite"
-            type="button"
-          >
-            <Star
-              fill={draft.is_favorite ? 'currentColor' : 'none'}
-              size={18}
-            />
-          </button>
-          {id ? (
+          <div className="editor-sync-slot">
+            {syncState === 'failed' ? (
+              <button
+                className="sync-pill failed"
+                onClick={saveEntry}
+                type="button"
+              >
+                {syncStateLabels[syncState]} · retry
+              </button>
+            ) : (
+              <span className={`sync-pill ${syncState}`}>
+                <span aria-hidden="true" />
+                {syncStateLabels[syncState]}
+              </span>
+            )}
+          </div>
+          <div className="editor-command-actions">
             <button
-              className="icon-button danger"
-              onClick={removeEntry}
-              title="Delete"
+              className="icon-button"
+              disabled={!historyState.canUndo}
+              onClick={() => editor?.chain().focus().undo().run()}
+              title="Undo"
               type="button"
             >
-              <Trash2 size={18} />
+              <Undo2 size={18} />
             </button>
-          ) : null}
-          <button className="primary-button" disabled={saving} onClick={saveEntry}>
-            <Save size={17} />
-            {saving ? 'Saving...' : 'Save entry'}
-          </button>
+            <button
+              className="icon-button"
+              disabled={!historyState.canRedo}
+              onClick={() => editor?.chain().focus().redo().run()}
+              title="Redo"
+              type="button"
+            >
+              <Redo2 size={18} />
+            </button>
+            <button
+              className="icon-button"
+              onClick={cancelEntry}
+              title="Cancel changes"
+              type="button"
+            >
+              <X size={18} />
+            </button>
+            <button
+              className="icon-button"
+              onClick={() => updateDraft('is_favorite', !draft.is_favorite)}
+              title="Favorite"
+              type="button"
+            >
+              <Star
+                fill={draft.is_favorite ? 'currentColor' : 'none'}
+                size={18}
+              />
+            </button>
+            {id ? (
+              <button
+                className="icon-button danger"
+                onClick={removeEntry}
+                title="Delete"
+                type="button"
+              >
+                <Trash2 size={18} />
+              </button>
+            ) : null}
+            <button
+              className="primary-button"
+              disabled={syncState === 'saving'}
+              onClick={saveEntry}
+              type="button"
+            >
+              <Save size={17} />
+              {syncState === 'saving' ? 'Saving...' : 'Save entry'}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -709,6 +1057,29 @@ export function EntryEditorPage() {
               value={draft.tagText}
             />
           </label>
+
+          <div className="template-panel">
+            <label>
+              Template
+              <select
+                onChange={(event) => setSelectedTemplateId(event.target.value)}
+                value={selectedTemplateId}
+              >
+                {entryTemplates.map((template) => (
+                  <option key={template.id} value={template.id}>
+                    {template.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="secondary-button full-width"
+              onClick={applyTemplate}
+              type="button"
+            >
+              Apply template
+            </button>
+          </div>
 
           {aiAssistEnabled ? (
             <div className="assist-panel">

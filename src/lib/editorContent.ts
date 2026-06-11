@@ -11,6 +11,14 @@ export const emptyRichContent: JSONContent = {
   content: [{ type: 'paragraph' }],
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function isRichContent(value: unknown): value is JSONContent {
+  return isRecord(value) && typeof value.type === 'string'
+}
+
 function textContent(text: string): JSONContent[] | undefined {
   return text ? [{ type: 'text', text }] : undefined
 }
@@ -95,6 +103,60 @@ export function plainTextFromJson(content: JSONContent): string {
     .join(content.type === 'doc' ? '\n\n' : ' ')
     .replace(/\s+\n/g, '\n')
     .trim()
+}
+
+export function normalizeRichContent(
+  content: unknown,
+  fallbackMarkdown = '',
+): JSONContent {
+  if (!isRichContent(content)) {
+    return markdownToStarterContent(fallbackMarkdown)
+  }
+
+  if (content.type === 'doc') {
+    const childContent = Array.isArray(content.content)
+      ? content.content
+          .map((child) => normalizeRichNode(child))
+          .filter((child): child is JSONContent => Boolean(child))
+      : []
+
+    return {
+      ...content,
+      content: childContent.length ? childContent : emptyRichContent.content,
+    }
+  }
+
+  const normalizedNode = normalizeRichNode(content)
+
+  return normalizedNode
+    ? {
+        type: 'doc',
+        content: [normalizedNode],
+      }
+    : markdownToStarterContent(fallbackMarkdown)
+}
+
+function normalizeRichNode(node: unknown): JSONContent | null {
+  if (!isRichContent(node)) {
+    return null
+  }
+
+  const content = Array.isArray(node.content)
+    ? node.content
+        .map((child) => normalizeRichNode(child))
+        .filter((child): child is JSONContent => Boolean(child))
+    : undefined
+  const attrs = isRecord(node.attrs) ? node.attrs : undefined
+
+  if (node.type === 'text') {
+    return typeof node.text === 'string' ? { ...node, text: node.text } : null
+  }
+
+  return {
+    ...node,
+    attrs,
+    content,
+  }
 }
 
 function getImageStoragePath(content: JSONContent) {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Search, Smile, Tag } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../components/EmptyState'
 import { EntryCard } from '../components/EntryCard'
 import { fetchEntries, filterEntries, type EntryFilters } from '../lib/entries'
@@ -8,11 +8,13 @@ import type { Entry } from '../types'
 import { moodOptions } from '../types'
 
 export function TimelinePage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const dateParam = searchParams.get('date') ?? ''
+  const queryDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : ''
   const [entries, setEntries] = useState<Entry[]>([])
-  const [filters, setFilters] = useState<EntryFilters>({
+  const [filterInput, setFilterInput] = useState<Omit<EntryFilters, 'date'>>({
     search: '',
     mood: 'all',
-    date: '',
     tag: '',
   })
   const [loading, setLoading] = useState(true)
@@ -31,10 +33,34 @@ export function TimelinePage() {
       .finally(() => setLoading(false))
   }, [])
 
+  const filters = useMemo<EntryFilters>(
+    () => ({
+      ...filterInput,
+      date: queryDate,
+    }),
+    [filterInput, queryDate],
+  )
   const filteredEntries = useMemo(
     () => filterEntries(entries, filters),
     [entries, filters],
   )
+
+  function updateDateFilter(date: string) {
+    setSearchParams(
+      (current) => {
+        const nextParams = new URLSearchParams(current)
+
+        if (date) {
+          nextParams.set('date', date)
+        } else {
+          nextParams.delete('date')
+        }
+
+        return nextParams
+      },
+      { replace: true },
+    )
+  }
 
   return (
     <main className="page timeline-page">
@@ -56,7 +82,7 @@ export function TimelinePage() {
           <Search size={16} />
           <input
             onChange={(event) =>
-              setFilters((current) => ({
+              setFilterInput((current) => ({
                 ...current,
                 search: event.target.value,
               }))
@@ -70,7 +96,7 @@ export function TimelinePage() {
           <CalendarDays size={16} />
           <input
             onChange={(event) =>
-              setFilters((current) => ({ ...current, date: event.target.value }))
+              updateDateFilter(event.target.value)
             }
             type="date"
             value={filters.date}
@@ -80,7 +106,7 @@ export function TimelinePage() {
           <Smile size={16} />
           <select
             onChange={(event) =>
-              setFilters((current) => ({
+              setFilterInput((current) => ({
                 ...current,
                 mood: event.target.value as EntryFilters['mood'],
               }))
@@ -99,7 +125,7 @@ export function TimelinePage() {
           <Tag size={16} />
           <input
             onChange={(event) =>
-              setFilters((current) => ({ ...current, tag: event.target.value }))
+              setFilterInput((current) => ({ ...current, tag: event.target.value }))
             }
             placeholder="Filter tag"
             value={filters.tag}

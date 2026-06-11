@@ -73,6 +73,21 @@ export async function deleteEntry(id: string) {
   }
 }
 
+export async function updateEntryTags(id: string, tags: string[]) {
+  const { data, error } = await supabase
+    .from('entries')
+    .update({ tags })
+    .eq('id', id)
+    .select('*')
+    .single()
+
+  if (error) {
+    throw error
+  }
+
+  return data as Entry
+}
+
 export function filterEntries(entries: Entry[], filters: EntryFilters) {
   const normalizedSearch = filters.search.trim().toLowerCase()
   const normalizedTag = filters.tag.trim().toLowerCase()

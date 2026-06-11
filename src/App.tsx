@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './hooks/useAuth'
+import { NavigationGuardProvider } from './hooks/useNavigationGuard'
 import { ThemeProvider } from './hooks/useTheme'
 import { AppLayout } from './components/AppLayout'
 
@@ -10,6 +11,11 @@ const LoginPage = lazy(() =>
 const TimelinePage = lazy(() =>
   import('./pages/TimelinePage').then((module) => ({
     default: module.TimelinePage,
+  })),
+)
+const CalendarPage = lazy(() =>
+  import('./pages/CalendarPage').then((module) => ({
+    default: module.CalendarPage,
   })),
 )
 const EntryEditorPage = lazy(() =>
@@ -64,6 +70,7 @@ function AppRoutes() {
         <Route element={<ProtectedRoute />}>
           <Route index element={<Navigate to="/timeline" replace />} />
           <Route path="/timeline" element={<TimelinePage />} />
+          <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/entries/new" element={<EntryEditorPage />} />
           <Route path="/entries/:id" element={<EntryEditorPage />} />
           <Route path="/insights" element={<InsightsPage />} />
@@ -79,7 +86,9 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <AppRoutes />
+        <NavigationGuardProvider>
+          <AppRoutes />
+        </NavigationGuardProvider>
       </AuthProvider>
     </ThemeProvider>
   )
