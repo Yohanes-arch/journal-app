@@ -18,6 +18,11 @@ const CalendarPage = lazy(() =>
     default: module.CalendarPage,
   })),
 )
+const ChatPage = lazy(() =>
+  import('./pages/ChatPage').then((module) => ({
+    default: module.ChatPage,
+  })),
+)
 const EntryEditorPage = lazy(() =>
   import('./pages/EntryEditorPage').then((module) => ({
     default: module.EntryEditorPage,
@@ -71,6 +76,7 @@ function AppRoutes() {
           <Route index element={<Navigate to="/timeline" replace />} />
           <Route path="/timeline" element={<TimelinePage />} />
           <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/chat" element={<ChatPage />} />
           <Route path="/entries/new" element={<EntryEditorPage />} />
           <Route path="/entries/:id" element={<EntryEditorPage />} />
           <Route path="/insights" element={<InsightsPage />} />

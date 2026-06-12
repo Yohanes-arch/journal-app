@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarDays,
   LogOut,
+  MessageCircle,
   PenLine,
   Settings,
   Sparkles,
@@ -15,6 +16,7 @@ import { useNavigationGuard } from '../hooks/useNavigationGuard'
 const navItems = [
   { to: '/timeline', label: 'Timeline', icon: BookOpen },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { to: '/chat', label: 'Chat', icon: MessageCircle },
   { to: '/entries/new', label: 'Write', icon: PenLine },
   { to: '/insights', label: 'Insights', icon: BarChart3 },
   { to: '/settings', label: 'Settings', icon: Settings },

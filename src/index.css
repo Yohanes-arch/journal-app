@@ -521,6 +521,8 @@ label {
 .chart-panel,
 .memory-panel,
 .calendar-shell,
+.chat-shell,
+.chat-draft-panel,
 .settings-row,
 .template-panel,
 .reflection-panel,
@@ -1141,6 +1143,170 @@ button.sync-pill {
   gap: 4px;
 }
 
+.chat-page {
+  max-width: 1180px;
+}
+
+.chat-shell {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 680px;
+  overflow: hidden;
+}
+
+.chat-list {
+  border-right: 1px solid var(--outline);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  max-height: 760px;
+  overflow-y: auto;
+  padding: 18px;
+}
+
+.chat-empty {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 18px;
+}
+
+.chat-list-item {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  text-align: left;
+}
+
+.chat-list-item:hover,
+.chat-list-item.active {
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--outline));
+}
+
+.chat-list-item strong,
+.draft-preview strong {
+  display: block;
+  font-family: var(--font-label);
+  font-size: 0.9rem;
+}
+
+.chat-list-item small,
+.chat-list-item em,
+.draft-preview small {
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-size: 0.72rem;
+  font-style: normal;
+  line-height: 1.45;
+}
+
+.chat-workspace {
+  display: grid;
+  grid-template-rows: minmax(360px, 1fr) auto auto;
+  min-width: 0;
+}
+
+.chat-thread {
+  align-content: start;
+  display: grid;
+  gap: 14px;
+  max-height: 560px;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+.chat-welcome {
+  display: grid;
+  gap: 14px;
+  max-width: 560px;
+  padding: 34px 0;
+}
+
+.chat-welcome h2,
+.chat-draft-panel h2 {
+  font-size: 1.8rem;
+}
+
+.chat-bubble {
+  display: grid;
+  gap: 6px;
+  max-width: min(620px, 88%);
+}
+
+.chat-bubble span {
+  color: var(--muted);
+  font-family: var(--font-label);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.chat-bubble p {
+  background: var(--surface-container);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 14px 16px;
+  white-space: pre-wrap;
+}
+
+.chat-bubble.user {
+  justify-self: end;
+}
+
+.chat-bubble.user span {
+  text-align: right;
+}
+
+.chat-bubble.user p {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+
+.chat-composer {
+  align-items: end;
+  border-top: 1px solid var(--outline);
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 18px 24px;
+}
+
+.chat-composer textarea {
+  min-height: 84px;
+}
+
+.chat-draft-panel {
+  border-width: 1px 0 0;
+  display: grid;
+  gap: 16px;
+  padding: 22px 24px;
+}
+
+.draft-preview {
+  align-items: start;
+  background: color-mix(in srgb, var(--surface) 92%, white);
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 14px;
+}
+
+.chat-draft-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .settings-row {
   align-items: center;
   display: grid;
@@ -1252,7 +1418,7 @@ button.sync-pill {
     border-top: 1px solid var(--outline);
     bottom: 0;
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     left: 0;
     position: fixed;
     right: 0;
@@ -1311,9 +1477,29 @@ button.sync-pill {
 
   .filter-bar,
   .editor-grid,
+  .chat-shell,
   .stat-grid,
   .tag-manager-row {
     grid-template-columns: 1fr;
+  }
+
+  .chat-shell {
+    min-height: auto;
+  }
+
+  .chat-list {
+    border-bottom: 1px solid var(--outline);
+    border-right: 0;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(220px, 1fr);
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .chat-thread {
+    max-height: none;
+    min-height: 360px;
   }
 
   .settings-actions {
@@ -1444,6 +1630,14 @@ button.sync-pill {
 
   .calendar-shell {
     overflow-x: auto;
+  }
+
+  .chat-composer {
+    grid-template-columns: 1fr;
+  }
+
+  .chat-bubble {
+    max-width: 100%;
   }
 
   .calendar-toolbar {

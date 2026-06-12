@@ -12,6 +12,10 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { buildJournalArchive } from '../lib/archive'
 import {
+  fetchAiConversations,
+  fetchAllAiMessages,
+} from '../lib/aiChat'
+import {
   fetchEntries,
   exportEntriesAsMarkdown,
   updateEntryTags,
@@ -135,7 +139,14 @@ export function SettingsPage() {
     try {
       const latestEntries = await fetchEntries()
       const reflections = await fetchEntryReflections()
-      const blob = await buildJournalArchive(latestEntries, reflections)
+      const conversations = await fetchAiConversations()
+      const messages = await fetchAllAiMessages()
+      const blob = await buildJournalArchive(
+        latestEntries,
+        reflections,
+        conversations,
+        messages,
+      )
       downloadBlob(
         blob,
         `reflect-journal-archive-${new Date().toISOString().slice(0, 10)}.zip`,

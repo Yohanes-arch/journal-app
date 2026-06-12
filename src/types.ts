@@ -64,6 +64,39 @@ export type EntryReflection = {
   updated_at: string
 }
 
+export type AiConversationStatus = 'active' | 'drafted' | 'accepted' | 'archived'
+
+export type GeneratedEntryDraft = {
+  title: string
+  body_markdown: string
+  mood: Mood
+  tags: string[]
+  entry_date: string
+  summary: string
+}
+
+export type AiConversation = {
+  id: string
+  user_id: string
+  title: string
+  status: AiConversationStatus
+  generated_draft_json: GeneratedEntryDraft | null
+  accepted_entry_id: string | null
+  provider_model: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type AiMessage = {
+  id: string
+  conversation_id: string
+  user_id: string
+  role: 'user' | 'assistant'
+  content: string
+  metadata: Record<string, unknown>
+  created_at: string
+}
+
 export const moodOptions: Array<{
   value: Mood
   label: string

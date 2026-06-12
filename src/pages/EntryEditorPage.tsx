@@ -40,6 +40,10 @@ import {
 import { useAuth } from '../hooks/useAuth'
 import { useNavigationGuard } from '../hooks/useNavigationGuard'
 import {
+  fetchAiConversation,
+  markConversationAccepted,
+} from '../lib/aiChat'
+import {
   createEntry,
   deleteEntry,
   fetchEntry,
@@ -60,11 +64,19 @@ import {
   reflectEntry,
 } from '../lib/reflections'
 import { createSignedImageUrl, uploadEntryImage } from '../lib/storage'
-import type { Entry, EntryInput, EntryReflection, Mood } from '../types'
+import type {
+  Entry,
+  EntryInput,
+  EntryReflection,
+  GeneratedEntryDraft,
+  Mood,
+} from '../types'
 import { moodOptions } from '../types'
 
 const today = new Date().toISOString().slice(0, 10)
 const newDraftIdKey = 'reflect-draft-new-entry-id'
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i
 
 const syncStateLabels = {
   synced: 'Synced',
@@ -115,6 +127,10 @@ type HistoryState = {
 
 function isValidDateKey(value: string | null) {
   return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value))
+}
+
+function isValidUuid(value: string | null) {
+  return Boolean(value && uuidPattern.test(value))
 }
 
 function getNewEntryId() {
@@ -219,6 +235,22 @@ function draftFromEntry(entry: Entry): DraftState {
   }
 }
 
+function draftFromGeneratedEntryDraft(generatedDraft: GeneratedEntryDraft): DraftState {
+  const tags = normalizeEntryTags(generatedDraft.tags)
+
+  return {
+    title: generatedDraft.title ?? '',
+    body_json: markdownToStarterContent(generatedDraft.body_markdown),
+    mood: normalizeMood(generatedDraft.mood),
+    tags,
+    tagText: tags.join(', '),
+    entry_date: isValidDateKey(generatedDraft.entry_date)
+      ? generatedDraft.entry_date
+      : today,
+    is_favorite: false,
+  }
+}
+
 function setEditorContentSafely(
   activeEditor: Editor,
   content: JSONContent,
@@ -281,6 +313,10 @@ export function EntryEditorPage() {
   const [searchParams] = useSearchParams()
   const requestedDate = searchParams.get('date')
   const initialEntryDate = isValidDateKey(requestedDate) ? requestedDate! : today
+  const draftConversationParam = searchParams.get('draftConversationId')
+  const draftConversationId = isValidUuid(draftConversationParam)
+    ? draftConversationParam
+    : null
   const { user } = useAuth()
   const { registerGuard } = useNavigationGuard()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -489,8 +525,42 @@ export function EntryEditorPage() {
 
     async function loadDraft() {
       setHydrated(false)
-      setLoading(Boolean(id))
+      setLoading(Boolean(id || draftConversationId))
       setStatus('')
+
+      if (!id && draftConversationId) {
+        localStorage.removeItem(draftKey)
+        const conversation = await fetchAiConversation(draftConversationId)
+        const generatedDraft = conversation?.generated_draft_json
+
+        if (!generatedDraft) {
+          if (!canceled) {
+            setStatus('Chat draft not found. Create a journal draft from chat first.')
+            const nextDraft = emptyDraft(initialEntryDate)
+            const bodyJson = setEditorContentSafely(editor, nextDraft.body_json)
+            setDraft({ ...nextDraft, body_json: bodyJson })
+            setSyncState('synced')
+            setLoading(false)
+            setHydrated(true)
+          }
+          return
+        }
+
+        const nextDraft = draftFromGeneratedEntryDraft(generatedDraft)
+        const bodyJson = setEditorContentSafely(editor, nextDraft.body_json)
+
+        if (canceled) {
+          return
+        }
+
+        lastSyncedDraftRef.current = null
+        setEntryUpdatedAt(null)
+        setDraft({ ...nextDraft, body_json: bodyJson })
+        setSyncState('dirty')
+        setLoading(false)
+        setHydrated(true)
+        return
+      }
 
       const storedDraft = readStoredDraft(draftKey)
 
@@ -564,7 +634,7 @@ export function EntryEditorPage() {
     return () => {
       canceled = true
     }
-  }, [draftKey, editor, hydrateDraft, id, initialEntryDate])
+  }, [draftConversationId, draftKey, editor, hydrateDraft, id, initialEntryDate])
 
   useEffect(() => {
     if (!hydrated || syncState === 'synced' || syncState === 'saving') {
@@ -727,6 +797,10 @@ export function EntryEditorPage() {
 
       if (!id) {
         localStorage.removeItem(newDraftIdKey)
+      }
+
+      if (!id && draftConversationId) {
+        await markConversationAccepted(draftConversationId, saved.id).catch(() => null)
       }
 
       navigate(`/entries/${saved.id}`, { replace: true })
@@ -1086,7 +1160,10 @@ export function EntryEditorPage() {
             ) : null}
 
             {id && hasUnsavedChanges ? (
-              <p>Save entry before reflecting so Gemini reads the latest version.</p>
+              <p>
+                Save entry before reflecting so the AI provider reads the latest
+                version.
+              </p>
             ) : null}
 
             {id && reflectionLoading ? (
@@ -1143,8 +1220,8 @@ export function EntryEditorPage() {
                       : 'Reflect on this entry'}
                 </button>
                 <small>
-                  Manual only. Clicking sends saved entry text to Gemini for this
-                  reflection.
+                  Manual only. Clicking sends saved entry text to the configured
+                  AI provider for this reflection.
                 </small>
               </div>
             ) : null}
