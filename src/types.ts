@@ -44,11 +44,24 @@ export type UserSettings = {
   reminder_time: string | null
 }
 
-export type AiSuggestion = {
-  title: string
-  mood: Mood
-  tags: string[]
-  reflection_question: string
+export type EntryReflectionJson = {
+  mirror: string
+  feelings: string[]
+  patterns: string[]
+  question: string
+  tiny_step: string
+}
+
+export type EntryReflection = {
+  id: string
+  entry_id: string
+  user_id: string
+  reflection_json: EntryReflectionJson
+  entry_updated_at_snapshot: string
+  model: string
+  prompt_version: string
+  created_at: string
+  updated_at: string
 }
 
 export const moodOptions: Array<{

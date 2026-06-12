@@ -5,6 +5,7 @@ import { EditorContent, useEditor } from '@tiptap/react'
 import { BubbleMenu, FloatingMenu } from '@tiptap/react/menus'
 import StarterKit from '@tiptap/starter-kit'
 import {
+  AlertTriangle,
   Bold,
   Code2,
   Heading2,
@@ -54,14 +55,16 @@ import {
   prepareJsonForStorage,
   withSignedImageUrls,
 } from '../lib/editorContent'
+import {
+  fetchEntryReflection,
+  reflectEntry,
+} from '../lib/reflections'
 import { createSignedImageUrl, uploadEntryImage } from '../lib/storage'
-import { supabase } from '../lib/supabase'
-import type { AiSuggestion, Entry, EntryInput, Mood } from '../types'
+import type { Entry, EntryInput, EntryReflection, Mood } from '../types'
 import { moodOptions } from '../types'
 
 const today = new Date().toISOString().slice(0, 10)
 const newDraftIdKey = 'reflect-draft-new-entry-id'
-const aiAssistEnabled = import.meta.env.VITE_AI_ASSIST_ENABLED === 'true'
 
 const syncStateLabels = {
   synced: 'Synced',
@@ -301,8 +304,11 @@ export function EntryEditorPage() {
   const [selectedTemplateId, setSelectedTemplateId] = useState(
     entryTemplates[0].id,
   )
-  const [aiSuggestion, setAiSuggestion] = useState<AiSuggestion | null>(null)
-  const [aiLoading, setAiLoading] = useState(false)
+  const [entryUpdatedAt, setEntryUpdatedAt] = useState<string | null>(null)
+  const [reflection, setReflection] = useState<EntryReflection | null>(null)
+  const [reflectionLoading, setReflectionLoading] = useState(false)
+  const [reflecting, setReflecting] = useState(false)
+  const [reflectionError, setReflectionError] = useState('')
   const hasUnsavedChanges = !canLeaveEditor(syncState)
 
   const markDirty = useCallback(() => {
@@ -437,6 +443,44 @@ export function EntryEditorPage() {
   }, [hasUnsavedChanges])
 
   useEffect(() => {
+    if (!id) {
+      return
+    }
+
+    let canceled = false
+
+    async function loadReflection() {
+      setReflectionLoading(true)
+      setReflectionError('')
+
+      try {
+        const nextReflection = await fetchEntryReflection(id!)
+        if (!canceled) {
+          setReflection(nextReflection)
+        }
+      } catch (error: unknown) {
+        if (!canceled) {
+          setReflectionError(
+            error instanceof Error
+              ? error.message
+              : 'Could not load AI reflection.',
+          )
+        }
+      } finally {
+        if (!canceled) {
+          setReflectionLoading(false)
+        }
+      }
+    }
+
+    void loadReflection()
+
+    return () => {
+      canceled = true
+    }
+  }, [id])
+
+  useEffect(() => {
     if (!editor) {
       return
     }
@@ -455,11 +499,14 @@ export function EntryEditorPage() {
           try {
             const entry = await fetchEntry(id)
             lastSyncedDraftRef.current = await hydrateDraft(draftFromEntry(entry))
+            setEntryUpdatedAt(entry.updated_at)
           } catch {
             lastSyncedDraftRef.current = null
+            setEntryUpdatedAt(null)
           }
         } else {
           lastSyncedDraftRef.current = null
+          setEntryUpdatedAt(null)
         }
 
         const nextDraft = await hydrateDraft(storedDraft)
@@ -479,6 +526,7 @@ export function EntryEditorPage() {
       if (!id) {
         const nextDraft = emptyDraft(initialEntryDate)
         lastSyncedDraftRef.current = null
+        setEntryUpdatedAt(null)
         const bodyJson = setEditorContentSafely(editor, nextDraft.body_json)
         setDraft({ ...nextDraft, body_json: bodyJson })
         setSyncState('synced')
@@ -498,6 +546,7 @@ export function EntryEditorPage() {
         const bodyJson = setEditorContentSafely(editor, nextDraft.body_json)
         const safeDraft = { ...nextDraft, body_json: bodyJson }
         lastSyncedDraftRef.current = safeDraft
+        setEntryUpdatedAt(entry.updated_at)
         setDraft(safeDraft)
         setSyncState('synced')
       } catch (error: unknown) {
@@ -540,6 +589,20 @@ export function EntryEditorPage() {
 
     return editor.getText().trim()
   }, [draft.body_json, editor])
+  const activeReflection =
+    id && reflection?.entry_id === id ? reflection : null
+  const reflectionIsStale = Boolean(
+    activeReflection &&
+      entryUpdatedAt &&
+      new Date(activeReflection.entry_updated_at_snapshot).getTime() <
+        new Date(entryUpdatedAt).getTime(),
+  )
+  const canReflect =
+    Boolean(id) &&
+    Boolean(bodyText) &&
+    !hasUnsavedChanges &&
+    syncState !== 'saving' &&
+    !reflecting
 
   function updateDraft<K extends keyof DraftState>(key: K, value: DraftState[K]) {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -658,6 +721,7 @@ export function EntryEditorPage() {
 
       localStorage.removeItem(draftKey)
       lastSyncedDraftRef.current = syncedDraft
+      setEntryUpdatedAt(saved.updated_at)
       setDraft(syncedDraft)
       setSyncState('synced')
 
@@ -699,6 +763,7 @@ export function EntryEditorPage() {
       const entry = await fetchEntry(id)
       syncedDraft = await hydrateDraft(draftFromEntry(entry))
       lastSyncedDraftRef.current = syncedDraft
+      setEntryUpdatedAt(entry.updated_at)
       setLoading(false)
     }
 
@@ -750,55 +815,28 @@ export function EntryEditorPage() {
     markDirty()
   }
 
-  async function askAi() {
-    if (!editor) {
+  async function handleReflectEntry() {
+    if (!id || !canReflect) {
       return
     }
 
-    setAiLoading(true)
+    setReflecting(true)
+    setReflectionError('')
     setStatus('')
 
     try {
-      const { data, error } = await supabase.functions.invoke<AiSuggestion>(
-        'ai-assist-entry',
-        {
-          body: {
-            title: draft.title,
-            bodyMarkdown: markdownFromHtml(editor.getHTML()),
-            mood: draft.mood,
-          },
-        },
-      )
-
-      if (error) {
-        throw error
-      }
-
-      setAiSuggestion(data ?? null)
+      const nextReflection = await reflectEntry(id)
+      setReflection(nextReflection)
+      setStatus('AI reflection ready')
     } catch (error) {
-      setStatus(
+      setReflectionError(
         error instanceof Error
           ? error.message
-          : 'AI assist is unavailable right now.',
+          : 'Could not reflect on this entry.',
       )
     } finally {
-      setAiLoading(false)
+      setReflecting(false)
     }
-  }
-
-  function applySuggestion() {
-    if (!aiSuggestion) {
-      return
-    }
-
-    setDraft((current) => ({
-      ...current,
-      title: aiSuggestion.title || current.title,
-      mood: aiSuggestion.mood,
-      tagText: aiSuggestion.tags.join(', '),
-    }))
-    markDirty()
-    setStatus('AI suggestion applied')
   }
 
   if (loading) {
@@ -1028,6 +1066,89 @@ export function EntryEditorPage() {
               type="file"
             />
           </div>
+
+          <section className="reflection-panel" aria-label="AI reflection">
+            <div className="reflection-panel-header">
+              <div>
+                <span className="eyebrow">AI Reflection</span>
+                <h2>A quiet mirror for this entry.</h2>
+              </div>
+              {reflectionIsStale ? (
+                <span className="reflection-status stale">
+                  <AlertTriangle size={15} />
+                  Reflection may be outdated
+                </span>
+              ) : null}
+            </div>
+
+            {!id ? (
+              <p>Save this entry first, then Reflect can mirror it back.</p>
+            ) : null}
+
+            {id && hasUnsavedChanges ? (
+              <p>Save entry before reflecting so Gemini reads the latest version.</p>
+            ) : null}
+
+            {id && reflectionLoading ? (
+              <p>Loading AI reflection...</p>
+            ) : null}
+
+            {id && reflectionError ? (
+              <p className="reflection-error">{reflectionError}</p>
+            ) : null}
+
+            {activeReflection ? (
+              <div className="reflection-result">
+                <p>{activeReflection.reflection_json.mirror}</p>
+                <div>
+                  <h3>Possible feelings</h3>
+                  <div className="reflection-chip-row">
+                    {activeReflection.reflection_json.feelings.map((feeling) => (
+                      <span key={feeling}>{feeling}</span>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <h3>Patterns</h3>
+                  <ul>
+                    {activeReflection.reflection_json.patterns.map((pattern) => (
+                      <li key={pattern}>{pattern}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h3>Question</h3>
+                  <p>{activeReflection.reflection_json.question}</p>
+                </div>
+                <div>
+                  <h3>Tiny next step</h3>
+                  <p>{activeReflection.reflection_json.tiny_step}</p>
+                </div>
+              </div>
+            ) : null}
+
+            {id ? (
+              <div className="reflection-actions">
+                <button
+                  className="secondary-button"
+                  disabled={!canReflect}
+                  onClick={handleReflectEntry}
+                  type="button"
+                >
+                  <Sparkles size={17} />
+                  {reflecting
+                    ? 'Reflecting...'
+                    : activeReflection
+                      ? 'Re-reflect'
+                      : 'Reflect on this entry'}
+                </button>
+                <small>
+                  Manual only. Clicking sends saved entry text to Gemini for this
+                  reflection.
+                </small>
+              </div>
+            ) : null}
+          </section>
         </div>
 
         <aside className="editor-aside">
@@ -1080,40 +1201,6 @@ export function EntryEditorPage() {
               Apply template
             </button>
           </div>
-
-          {aiAssistEnabled ? (
-            <div className="assist-panel">
-              <Sparkles size={18} />
-              <h2>Quiet assist</h2>
-              <p>
-                Suggest a title, mood, tags, and one follow-up question. Nothing
-                changes unless you apply it.
-              </p>
-              <button
-                className="secondary-button full-width"
-                disabled={aiLoading || !bodyText}
-                onClick={askAi}
-                type="button"
-              >
-                {aiLoading ? 'Listening...' : 'Suggest from entry'}
-              </button>
-
-              {aiSuggestion ? (
-                <div className="ai-result">
-                  <strong>{aiSuggestion.title}</strong>
-                  <span>{aiSuggestion.mood}</span>
-                  <p>{aiSuggestion.reflection_question}</p>
-                  <button
-                    className="text-button"
-                    onClick={applySuggestion}
-                    type="button"
-                  >
-                    Apply title, mood, and tags
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
 
           {status ? <p className="form-message">{status}</p> : null}
         </aside>

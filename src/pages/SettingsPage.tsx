@@ -16,6 +16,7 @@ import {
   exportEntriesAsMarkdown,
   updateEntryTags,
 } from '../lib/entries'
+import { fetchEntryReflections } from '../lib/reflections'
 import { supabase } from '../lib/supabase'
 import { useTheme } from '../hooks/useTheme'
 import type { Entry } from '../types'
@@ -117,7 +118,8 @@ export function SettingsPage() {
   async function exportMarkdown() {
     setMessage('')
     const latestEntries = await fetchEntries()
-    const markdown = exportEntriesAsMarkdown(latestEntries)
+    const reflections = await fetchEntryReflections()
+    const markdown = exportEntriesAsMarkdown(latestEntries, reflections)
     const blob = new Blob([markdown || '# Reflect Journal\n\nNo entries yet.'], {
       type: 'text/markdown;charset=utf-8',
     })
@@ -132,7 +134,8 @@ export function SettingsPage() {
 
     try {
       const latestEntries = await fetchEntries()
-      const blob = await buildJournalArchive(latestEntries)
+      const reflections = await fetchEntryReflections()
+      const blob = await buildJournalArchive(latestEntries, reflections)
       downloadBlob(
         blob,
         `reflect-journal-archive-${new Date().toISOString().slice(0, 10)}.zip`,

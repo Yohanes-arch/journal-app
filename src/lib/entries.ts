@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Entry, EntryInput, Mood } from '../types'
+import type { Entry, EntryInput, EntryReflection, Mood } from '../types'
 
 export type EntryFilters = {
   search: string
@@ -109,9 +109,15 @@ export function filterEntries(entries: Entry[], filters: EntryFilters) {
   })
 }
 
-export function exportEntriesAsMarkdown(entries: Entry[]) {
+export function exportEntriesAsMarkdown(
+  entries: Entry[],
+  reflections: EntryReflection[] = [],
+) {
   const sorted = [...entries].sort((a, b) =>
     a.entry_date.localeCompare(b.entry_date),
+  )
+  const reflectionsByEntry = new Map(
+    reflections.map((reflection) => [reflection.entry_id, reflection]),
   )
 
   return sorted
@@ -119,6 +125,23 @@ export function exportEntriesAsMarkdown(entries: Entry[]) {
       const tags = entry.tags.length
         ? entry.tags.map((tag) => `#${tag}`).join(' ')
         : 'None'
+      const reflection = reflectionsByEntry.get(entry.id)?.reflection_json
+      const reflectionMarkdown = reflection
+        ? [
+            '',
+            '## AI Reflection',
+            '',
+            `**What I notice:** ${reflection.mirror}`,
+            '',
+            `**Possible feelings:** ${reflection.feelings.join(', ') || 'None'}`,
+            '',
+            `**Patterns:** ${reflection.patterns.join(', ') || 'None'}`,
+            '',
+            `**Question:** ${reflection.question}`,
+            '',
+            `**Tiny next step:** ${reflection.tiny_step}`,
+          ]
+        : []
 
       return [
         `# ${entry.title || 'Untitled reflection'}`,
@@ -128,6 +151,7 @@ export function exportEntriesAsMarkdown(entries: Entry[]) {
         `- Tags: ${tags}`,
         '',
         entry.body_markdown || entry.body_text || '',
+        ...reflectionMarkdown,
       ].join('\n')
     })
     .join('\n\n---\n\n')
